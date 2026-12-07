@@ -1755,7 +1755,7 @@ def _render_fortune_card(nickname, day, fortune, bonus=0, footer="", image_path=
         img.convert("RGB").save(path, "JPEG", quality=92)
         return path
     except Exception as e:
-        print(f"[运势] 卡片渲染失败：{type(e).__name__}: {e}")
+        logger.info(f"[运势] 卡片渲染失败：{type(e).__name__}: {e}")
         return None
 
 
@@ -1821,7 +1821,7 @@ async def daily_fortune(ctx):
         return [{"type": "image", "data": {"file": card_path}}]
 
     # 渲染失败时退回纯文字（不带头像）
-    print("[运势] 卡片渲染为空，改发文字")
+    logger.info("[运势] 卡片渲染为空，改发文字")
     return [{"type": "at", "data": {"qq": user_key}},
             {"type": "text", "data": {"text": "\n" + qq_t("今日运势") + "\n"
                                               + "\n".join(lines) + "\n" + qq_f()}}]

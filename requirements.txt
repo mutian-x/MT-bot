@@ -10,3 +10,6 @@ qrcode>=7.4
 # 可选：源码开发时自动重载
 # pip install watchfiles
 # watchfiles>=0.21
+
+# 可选：桥接插件把 TTS 音频转 mp3（不装也能跑，会自动退回上传 wav）
+# lameenc>=1.7

@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Windows 脚本保持 CRLF，避免 cmd 解析异常
+*.bat text eol=crlf
+*.cmd text eol=crlf
