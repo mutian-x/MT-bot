@@ -1,0 +1,12 @@
+# 机器人主程序依赖（Python 3.11+，推荐 3.13）
+# 安装：pip install -r requirements.txt
+websockets>=11
+aiohttp>=3.9
+Pillow>=10
+numpy>=1.26
+edge-tts>=6.1
+qrcode>=7.4
+
+# 可选：源码开发时自动重载
+# pip install watchfiles
+# watchfiles>=0.21

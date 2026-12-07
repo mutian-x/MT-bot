@@ -1,0 +1,7 @@
+# 本地 AI 子系统（AI/app.py）依赖，可选
+# 不装也不影响 AI 聊天
+# 安装：pip install -r AI/requirements.txt
+llama-cpp-python>=0.2.90
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.6

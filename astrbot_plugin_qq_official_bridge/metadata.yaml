@@ -1,0 +1,6 @@
+name: astrbot_plugin_qq_official_bridge
+display_name: 穆天机器人桥接
+desc: 把 QQ 官方机器人收到的群消息翻译成 OneBot v11 事件交给本地 QQ 机器人，并把机器人的 API 调用转成官方接口
+version: v1.0.0
+author: 穆天
+repo: ""

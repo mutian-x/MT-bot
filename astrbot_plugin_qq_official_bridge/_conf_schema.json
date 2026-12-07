@@ -1,0 +1,60 @@
+{
+  "bot_ws_url": {
+    "type": "string",
+    "default": "ws://127.0.0.1:8080",
+    "description": "本地 QQ 机器人的 WebSocket 地址",
+    "hint": "本地机器人 bot.py 启动后监听 127.0.0.1:8080，本插件作为客户端连上去"
+  },
+  "reconnect_seconds": {
+    "type": "int",
+    "default": 5,
+    "description": "断线重连间隔（秒）"
+  },
+  "reply_window_seconds": {
+    "type": "int",
+    "default": 240,
+    "description": "被动回复的有效期（秒）",
+    "hint": "官方接口的 msg_id 5 分钟内有效，这里提前到 4 分钟，超过就改发主动消息"
+  },
+  "bot_nickname": {
+    "type": "string",
+    "default": "小穆",
+    "description": "机器人昵称（get_login_info 返回给本地机器人用）"
+  },
+  "enable_member_lookup": {
+    "type": "bool",
+    "default": true,
+    "description": "查询群成员昵称/身份",
+    "hint": "官方接口可能返回 11253（未开通白名单），失败时自动用「群友xxxx」代替"
+  },
+  "sender_role": {
+    "type": "string",
+    "default": "member",
+    "description": "默认群成员身份（白名单之外的人）",
+    "hint": "官方接口无法获取真实群身份（11253）。默认按 member 处理最安全；填 admin/owner 会让所有群员都被当成管理员。需要个别管理员时填下面的 sender_role_admins"
+  },
+  "sender_role_admins": {
+    "type": "list",
+    "default": [],
+    "description": "按管理员对待的 openid 或虚拟 QQ 号",
+    "hint": "每个元素填一个 openid（见 plugin_data/.../members.json）或虚拟 QQ 号（如 200000003）。这些人才有禁言/踢人等群管权限"
+  },
+  "steward_detect": {
+    "type": "bool",
+    "default": true,
+    "description": "通过 Q群管家 的欢迎消息间接识别新人入群",
+    "hint": "官方 API 不提供成员入群事件。群里有 Q群管家 时，它发出的欢迎消息带 @新人，插件解析后会转成入群事件交给本地机器人欢迎。需要群设置里允许机器人获取全部消息"
+  },
+  "forward_to_astrbot": {
+    "type": "bool",
+    "default": false,
+    "description": "群消息同时交给 AstrBot 自己的插件/LLM 处理",
+    "hint": "打开后可能出现 AstrBot 和本地机器人同时回复的情况，一般保持关闭"
+  },
+  "image_card": {
+    "type": "bool",
+    "default": true,
+    "description": "面板图文合成图片（本地渲染，不依赖图床）",
+    "hint": "「查看/展示」类面板的文字+图片会在本地合成为一张长图发出；带 @ 的消息（副本战斗、签到、BOSS 击杀）保持文字和图分两条。BOSS 与灵宠的图会换成详情卡（立绘+属性+词条/被动+台词），前面照常发一条文字；灵宠仓库、灵宠池、十连、本周 UP、市场这类一次要出多只的场合会拼成一张灵宠图鉴长图。关闭后一律拆成文字+图片两条"
+  }
+}
