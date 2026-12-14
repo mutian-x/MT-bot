@@ -17,6 +17,8 @@ import uuid
 
 from PIL import Image, ImageFilter, ImageFont, ImageOps
 
+import bot  # bot.DATA_DIR 用；gallery.py 同样写法
+
 try:
     from bot import *  # noqa: F401,F403
 except Exception:  # 单独 import 自测时
@@ -55,7 +57,12 @@ def make_qr(text: str) -> str:
 # ============ 图片工具箱 ============
 def _font(size: int, bold: bool = True):
     for path in ((r"C:\Windows\Fonts\msyhbd.ttc" if bold else r"C:\Windows\Fonts\msyh.ttc"),
-                 r"C:\Windows\Fonts\simhei.ttf", r"C:\Windows\Fonts\msyh.ttc"):
+                 r"C:\Windows\Fonts\simhei.ttf", r"C:\Windows\Fonts\msyh.ttc",
+                 "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+                 "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+                 ):
         try:
             return ImageFont.truetype(path, size)
         except Exception:
@@ -299,6 +306,7 @@ try:
             "· 图片 / 随机图片 ：随机来一张",
             "♪ " + qq_e("手拿玫瑰") + "图链",
             "· 图链 / 转链接：回复一张图，返回公开可访问的图片链接",
+            "· 添加图片：将图片添加到本地图库（主人/小主人）",
             "♪ " + qq_e("四叶草") + "二维码",
             "· 二维码 <文本>：生成可扫的二维码",
             qq_f(),
@@ -323,6 +331,52 @@ try:
             head += f"\n内容：{text}"
         return [{"type": "text", "data": {"text": head}},
                 {"type": "image", "data": {"file": "file:///" + path.replace("\\", "/")}}]
+
+    _LIB_DIR = os.path.join(bot.DATA_DIR, "c_images")
+
+    def _library_count() -> int:
+        """图库里现有的图片数量（只数常见图片格式）"""
+        try:
+            names = os.listdir(_LIB_DIR)
+        except OSError:
+            return 0
+        return len([n for n in names
+                    if os.path.splitext(n)[1].lower() in (".jpg", ".jpeg", ".png", ".webp")])
+
+    @zz_command(r"^(?:(?:添加|增加|收录)(?:图片|图|图库)?|入库)$")
+    async def img_add_library(ctx):
+        group_key = str(ctx.group_id)
+        user_key = str(ctx.user_id)
+        cfg = group_config.get(group_key)
+        if cfg is None:
+            return "当前群还没有初始化，先 @我 发【初始化】"
+        if not is_super(cfg, user_key):
+            return [{"type": "at", "data": {"qq": user_key}},
+                    {"type": "text", "data": {"text": "\n仅主人/小主人可以添加图片"}}]
+
+        try:
+            img, _seg = await _source_image_full(ctx)
+        except Exception as e:  # noqa: BLE001
+            return f"🖼 添加失败：读不到图片（{type(e).__name__}: {e}）"
+        if img is None:
+            return ("🖼 把要添加的图片和【添加图片】一起发，\n"
+                    "或者回复一张图片再发【添加图片】。")
+        w, h = img.size
+        if min(w, h) < 300:
+            return f"🖼 这张图太小了（{w}×{h}），换张 300 像素以上的吧。"
+
+        os.makedirs(_LIB_DIR, exist_ok=True)
+        name = "add_%s_%s.jpg" % (time.strftime("%Y%m%d"), uuid.uuid4().hex[:8])
+        path = os.path.join(_LIB_DIR, name)
+        try:
+            await asyncio.to_thread(img.save, path, "JPEG", quality=92)
+        except Exception as e:  # noqa: BLE001
+            return f"🖼 保存失败：{type(e).__name__}: {e}"
+
+        return [{"type": "at", "data": {"qq": user_key}},
+                {"type": "text", "data": {"text": (
+                    "\n✅ 已加入本地图库（%d×%d，现有 %d 张）\n"
+                    "之后的签到、运势和报时海报会用到它" % (w, h, _library_count()))}}]
 
     @zc_command("随机图片", "来张图", "来图", "图片", "随机图")
     async def random_pic(ctx):

@@ -1505,6 +1505,16 @@ def _render_fortune_card(nickname, day, fortune, bonus=0, footer="", image_path=
                     return ImageFont.truetype(f"C:/Windows/Fonts/{name}", size)
                 except Exception:
                     continue
+            # 非 Windows（安卓容器/服务器）：退到系统已装的中文字体，
+            # 否则会落到 load_default，中文全部渲成方块。
+            for _p in ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+                       "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+                       "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                       "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+                try:
+                    return ImageFont.truetype(_p, size)
+                except Exception:
+                    continue
             return ImageFont.load_default()
 
         # 背景：优先本地图库（data/fortune_bg → data/c_images），没有就纯主题渐变

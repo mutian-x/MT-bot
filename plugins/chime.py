@@ -179,11 +179,21 @@ async def broadcast_hourly_chime(now):
             except Exception:
                 items = None
             if items:
+                # 国区接口多数返回中文名，少数仍是英文；英文的补一个中文括号
+                try:
+                    zh_map = await asyncio.to_thread(
+                        apis.translate_names, [it["名称"] for it in items])
+                except Exception:
+                    zh_map = {}
                 rows = []
                 for it in items:
+                    name = it["名称"]
+                    zh = (zh_map.get(name) or "").strip()
+                    if zh and zh != name:
+                        name = f"{name}（{zh}）"
                     price = (f"¥{it['现价']:.0f}" if it["现价"] >= 10
                              else f"¥{it['现价']:.1f}")
-                    rows.append({"text": f"{it['名称']} ｜ {price} · -{it['折扣']}%"})
+                    rows.append({"text": f"{name} ｜ {price} · -{it['折扣']}%"})
                 steam_content = [{"type": "image", "data": {"list_card": {
                     "title": "Steam 特惠",
                     "subtitle": now.strftime("%Y-%m-%d") + " · 国区折扣",

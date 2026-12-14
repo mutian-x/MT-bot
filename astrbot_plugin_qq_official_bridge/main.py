@@ -1321,10 +1321,19 @@ class OfficialBotBridge(Star):
 
         source = _normalize_source(source)
         helper = SimpleNamespace(bot=client)
+        # 带上扩展名：QQ 服务端只有拿到文件名才认得出真实的图片格式，
+        # 否则 base64 裸数据会被当成静态图片处理，gif 动图就只剩第一帧。
+        try:
+            file_name = os.path.basename(str(source).split("?")[0].rstrip("/")) or None
+        except Exception:
+            file_name = None
+        if file_name and "." not in file_name:
+            file_name = None
         return await QQOfficialMessageEvent.upload_group_and_c2c_media(
             helper,  # type: ignore[arg-type]
             source,
             file_type,
+            file_name=file_name,
             group_openid=group_openid,
         )
 

@@ -491,6 +491,87 @@ def get_steam_specials(limit=10):
     return out or None
 
 
+# ============ 英文名翻译（Steam 特惠用） ============
+# MyMemory 免费接口：无需 key，匿名每天约 1000 词额度，同一 IP 共享。
+# 所以必须做本地缓存，同一个游戏名只消耗一次额度。
+_TRANS_URL = "https://api.mymemory.translated.net/get"
+_TRANS_CACHE_PATH = os.path.join(_data_dir(), "steam_trans.json")
+_TRANS_CACHE = None
+
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def _trans_cache():
+    """翻译缓存 {英文名: 中文名}，读失败就当空表"""
+    global _TRANS_CACHE
+    if _TRANS_CACHE is not None:
+        return _TRANS_CACHE
+    try:
+        with open(_TRANS_CACHE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        _TRANS_CACHE = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        _TRANS_CACHE = {}
+    return _TRANS_CACHE
+
+
+def _trans_save():
+    try:
+        os.makedirs(os.path.dirname(_TRANS_CACHE_PATH), exist_ok=True)
+        tmp = _TRANS_CACHE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_TRANS_CACHE, f, ensure_ascii=False)
+        os.replace(tmp, _TRANS_CACHE_PATH)
+    except OSError:
+        pass
+
+
+def needs_translate(name):
+    """判断是否需要翻译：纯英文名才翻，已经带中文的（国区多数是中文）直接跳过"""
+    name = str(name or "").strip()
+    if not name or _CJK_RE.search(name):
+        return False
+    letters = len(_LATIN_RE.findall(name))
+    return letters >= 3 and letters / max(1, len(name)) >= 0.5
+
+
+def _clean_translation(text):
+    """清洗译文：去掉书名号和引号，只保留真的翻出中文的结果"""
+    text = str(text or "").strip().strip("《》\"'“”‘’ ")
+    if not text or "MYMEMORY WARNING" in text.upper():
+        return ""
+    if not _CJK_RE.search(text):   # 没翻出中文，对玩家没意义，丢弃
+        return ""
+    return text
+
+
+def translate_name(name):
+    """英文游戏名 → 中文；失败返回空串。结果会落盘缓存，重启后继续命中"""
+    name = str(name or "").strip()
+    if not needs_translate(name):
+        return ""
+    cache = _trans_cache()
+    hit = cache.get(name)
+    if isinstance(hit, str) and hit:
+        return hit
+    url = ("%s?q=%s&langpair=en%%7Czh-CN&de=000123bot"
+           % (_TRANS_URL, urllib.parse.quote(name)))
+    data = _http_get_json(url, timeout=6)
+    text = ""
+    if isinstance(data, dict):
+        text = _clean_translation((data.get("responseData") or {}).get("translatedText"))
+    if text:
+        cache[name] = text
+        _trans_save()
+    return text
+
+
+def translate_names(names):
+    """批量翻译，返回 {原名: 中文}；命不中的名字值为空串"""
+    return {str(n): translate_name(n) for n in (names or [])}
+
+
 # ============ 随机音乐 / 搜索 ============
 # 网易云热歌榜（meting）：拿歌曲 ID 再解析真实音频直链，用于截取发语音。
 _NETEASE_CACHE = {"time": 0.0, "list": []}

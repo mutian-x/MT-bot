@@ -28,10 +28,35 @@ IMG_H_MIN = 280    # 配图高度下限（极宽图）
 IMG_H_MAX = 540    # 配图高度上限（竖图）
 
 FONT_DIR = r"C:\Windows\Fonts"
-F_CN = os.path.join(FONT_DIR, "msyh.ttc")
-F_CN_BD = os.path.join(FONT_DIR, "msyhbd.ttc")
-F_EMOJI = os.path.join(FONT_DIR, "seguiemj.ttf")
-F_FALLBACK = os.path.join(FONT_DIR, "simhei.ttf")
+
+
+def _first_existing(*paths):
+    """挑第一个真实存在的字体文件；都不在就返回第一个，交给上层回退。"""
+    for _p in paths:
+        try:
+            if _p and os.path.exists(_p):
+                return _p
+        except Exception:
+            continue
+    return paths[0] if paths else ""
+
+
+# 非 Windows（安卓容器/服务器）退到系统已装的中文字体，避免中文渲成方块
+_CN_FALLBACKS = (
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+)
+
+F_CN = _first_existing(os.path.join(FONT_DIR, "msyh.ttc"), *_CN_FALLBACKS)
+F_CN_BD = _first_existing(os.path.join(FONT_DIR, "msyhbd.ttc"),
+                          "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+                          *_CN_FALLBACKS)
+F_EMOJI = _first_existing(os.path.join(FONT_DIR, "seguiemj.ttf"),
+                          "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+                          F_CN)
+F_FALLBACK = _first_existing(os.path.join(FONT_DIR, "simhei.ttf"), F_CN)
 
 GOLD = (232, 195, 122)
 GOLD_DIM = (186, 155, 96)

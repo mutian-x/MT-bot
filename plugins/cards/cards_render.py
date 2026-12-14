@@ -146,6 +146,57 @@ def _has_glyph(font, ch: str) -> bool:
         return True
 
 
+# 卡片里能安全渲染的符号：GB2312/GBK 基础区，wqy 等中文字体都有字形。
+# 这些字符本身就在 emoji 区段里，但不能替换，否则反而破坏版式。
+_CARD_SAFE_SYMBOLS = set("★☆●○◆◇■□▲△▼▽※♪♫→←↑↓")
+
+# 缺 emoji 字体时的等价几何符号：保留「这是哪一类」的语义，且任何字体都画得出来。
+_CARD_EMOJI_MAP = {
+    # 火 / 星光 / 庆祝 / 荣耀 → 实心星
+    "🔥": "★", "✨": "★", "🌟": "★", "🌠": "★", "💥": "★", "⚡": "★",
+    "🎉": "★", "🎊": "★", "🏆": "★", "🥇": "★", "🏅": "★", "👑": "★",
+    "🎖": "★", "☄": "★",
+    # 奖励 / 物品 / 卡牌 → 菱形
+    "💳": "◆", "💰": "◆", "💎": "◆", "🎁": "◆", "🪙": "◆", "🎴": "◆",
+    "🍖": "◆", "📦": "◆", "🧧": "◆", "🎫": "◆", "🗝": "◆", "🍀": "◆",
+    # 对错 → 勾叉
+    "✅": "√", "✔": "√", "☑": "√", "❌": "×", "❎": "×", "⛔": "×",
+    "🚫": "×", "✖": "×",
+    # 提示 / 疑问 / 心
+    "⚠": "!", "❗": "!", "❓": "?", "❔": "?",
+    "❤": "♥", "💗": "♥", "💕": "♥", "💔": "♥", "♡": "♥", "💘": "♥",
+    # 颜色圆点
+    "🔴": "●", "🟠": "●", "🟡": "●", "🟢": "●", "🔵": "●", "🟣": "●",
+    "🟤": "●", "🟫": "●", "⚫": "●", "⚪": "○",
+    # 箭头
+    "➡": "→", "⬅": "←", "⬆": "↑", "⬇": "↓", "👉": "→", "👈": "←",
+}
+
+# 没单独映射的 emoji 兜底符号（菱形最中性，也不容易被误认为文字）
+_CARD_EMOJI_FALLBACK = "◆"
+
+
+def _replace_broken_emoji(text: str) -> str:
+    """把字体画不出来的 emoji 换成几何符号。
+
+    proot/Linux 环境常缺 NotoColorEmoji，FreeType 遇到缺字会画 .notdef 空方框。
+    这里按字符区段直接替换，不依赖字体探测，保证任何设备都不会出现方框。
+
+    Args:
+        text: 原始文本。
+
+    Returns:
+        替换后的文本。
+    """
+    out = []
+    for ch in text:
+        if ch in _CARD_SAFE_SYMBOLS or not _is_emoji(ch):
+            out.append(ch)
+        else:
+            out.append(_CARD_EMOJI_MAP.get(ch, _CARD_EMOJI_FALLBACK))
+    return "".join(out)
+
+
 def _clean_card_text(text: str) -> str:
     """清掉官方 @ 标记和小表情代码，换成卡片里能看懂的文字。"""
     text = _QQ_SYMBOL_RE.sub("", text)
@@ -155,6 +206,8 @@ def _clean_card_text(text: str) -> str:
     # 变体选择符和零宽连接符在彩色 emoji 字体里没有字形，会渲染成方框
     for mark in ("\ufe0f", "\ufe0e", "\u200d"):
         text = text.replace(mark, "")
+    # emoji 在本机没字体时统一降级成几何符号，避免满屏空方框
+    text = _replace_broken_emoji(text)
     return text.strip()
 
 

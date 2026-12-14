@@ -1287,12 +1287,24 @@ PRIVATE_AI_FAIL_HINT = "（我现在有点卡，等会儿再聊～）"
 # ---- 云端车道（Kilo 免费池，OpenAI 兼容）：先云端、失败自动回落本地 ----
 # 关掉：把群设置里的「AI云端」改成「关」，或把 AI_CLOUD_URL 改成空串
 AI_CLOUD_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions"
-AI_CLOUD_MODEL = "baidu/ernie-5.5-flash-preview:free"
-# 备选（实测都能 1–3 秒出正文）：cohere/north-mini-code:free、stealth/glyph-cluster、
-# particle-ai/particle-1:free、liquid/lfm-3-1.7b:free。
-# 注意别用 nvidia/nemotron-3.5-lightning:free —— 它是推理模型，正文常被推理段挤空。
+# 模型兜底池：按顺序试，任一个超时 / 报错 / 正文为空就换下一个，全部失败才回落本地。
+# 换到哪个模型只写后台日志，机器人对外永远不提模型（只说 AI 系统 开/关）。
+# 顺序不是死的：某个模型成功一次，下次自动排到最前面，常用的那条基本第一发就中。
+AI_CLOUD_MODELS = (
+    "kilo-auto/free",                          # 自动路由，手机实测 2.4s 出正文
+    "reflection/beam-contributor",             # 手机实测 2.5s 出正文
+    "nvidia/nemotron-3-ultra-550b-a55b:free",  # 1M，中文质量最好
+    "nvidia/nemotron-3.5-super-v1:free",       # 1M，支持图片，偏慢
+    "recursive/flint-v1.1:free",               # 推理模型，手机实测 37s，只留作最后兜底
+)
+AI_CLOUD_MODEL = AI_CLOUD_MODELS[0]     # 兼容旧写法，实际按上面的池子轮
+# 别往池子里加这几个：openrouter/free（手机实测 33s 且正文为空）、
+# stealth/glyph-cluster、nvidia/nemotron-3.5-lightning:free、meta/muse-ember-1.1:free
+# —— 都是只出思考段，等于白占一次超时。
 AI_CLOUD_KEY = ""                       # 留空 = 匿名调用（实测可用）；有真密钥再填
-AI_CLOUD_TIMEOUT = 10                   # 云端整体超时；本地是 60 秒，留足回落时间
+AI_CLOUD_TRY_TIMEOUT = 9                # 单个模型最多等多久
+AI_CLOUD_BUDGET = 26                    # 云端总预算，超了直接回落本地（别让群里干等）
+AI_CLOUD_TIMEOUT = AI_CLOUD_BUDGET      # 旧名兼容
 AI_CLOUD_MAX_TOKENS = 800
 AI_CLOUD_ROUNDS = 4                     # 云端自带的短期上下文轮数（user+assistant 记一轮）
 AI_CLOUD_PERSONA_MAX = 4000             # 人设+记忆最多塞多少字
@@ -1444,8 +1456,49 @@ def _local_ai_ready():
     return True
 
 
+_ai_model_pref = {"model": ""}           # 上次成功的模型，下次优先用它
+
+
+def _ai_cloud_headers():
+    headers = {"Content-Type": "application/json"}
+    if AI_CLOUD_KEY:
+        headers["Authorization"] = f"Bearer {AI_CLOUD_KEY}"
+    return headers
+
+
+async def _ai_cloud_call(sess, model, msgs):
+    """单模型请求：返回 (正文, 失败原因)；不抛异常，交给调用方决定换哪个"""
+    async with sess.post(AI_CLOUD_URL, headers=_ai_cloud_headers(), json={
+        "model": model,
+        "messages": msgs,
+        "temperature": 0.8,
+        "max_tokens": AI_CLOUD_MAX_TOKENS,
+        "stream": False,
+    }) as resp:
+        if resp.status != 200:
+            try:
+                body = (await resp.text())[:100].replace("\n", " ")
+            except Exception:
+                body = ""
+            return None, f"HTTP {resp.status} {body}".strip()
+        try:
+            data = await resp.json(content_type=None)
+        except Exception:
+            return None, "返回不是 JSON"
+    if not isinstance(data, dict):
+        return None, "返回格式异常"
+    if data.get("error"):
+        return None, str(data["error"])[:100]
+    msg = ((data.get("choices") or [{}])[0] or {}).get("message") or {}
+    reply = (msg.get("content") or "").strip()
+    if not reply:
+        # 推理模型会把正文全塞进 reasoning_content，正文空 = 这条没用，换下一个
+        return None, "正文为空（可能只有思考段）"
+    return reply, ""
+
+
 async def ai_chat_cloud(group_key, nickname, text, role="", private=False):
-    """走 Kilo 免费池（OpenAI 兼容）；任何失败都返回 None，由调用方回落本地"""
+    """Kilo 免费池多模型兜底（OpenAI 兼容）；全部失败返回 None，由调用方回落本地"""
     gk = str(group_key)
     msgs = [{"role": "system",
              "content": _ai_cloud_persona(private) + "\n\n" + AI_CLOUD_STYLE_HINT}]
@@ -1457,35 +1510,50 @@ async def ai_chat_cloud(group_key, nickname, text, role="", private=False):
         else:
             hint = f"（群里 {nickname} 对你说{_AI_ROLE_HINT.get(role, '')}）"
     msgs.append({"role": "user", "content": (hint + text)[:AI_CLOUD_INPUT_MAX]})
+
+    models = list(AI_CLOUD_MODELS)
+    good = _ai_model_pref.get("model")
+    if good in models:                       # 上次成功过的排最前，省掉一次兜底
+        models.remove(good)
+        models.insert(0, good)
+    deadline = _t.time() + AI_CLOUD_BUDGET
+    tried, last_err = 0, ""
     try:
-        headers = {"Content-Type": "application/json"}
-        if AI_CLOUD_KEY:
-            headers["Authorization"] = f"Bearer {AI_CLOUD_KEY}"
-        timeout = aiohttp.ClientTimeout(total=AI_CLOUD_TIMEOUT)
+        timeout = aiohttp.ClientTimeout(total=AI_CLOUD_BUDGET + 2)
         async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.post(AI_CLOUD_URL, headers=headers, json={
-                "model": AI_CLOUD_MODEL,
-                "messages": msgs,
-                "temperature": 0.8,
-                "max_tokens": AI_CLOUD_MAX_TOKENS,
-                "stream": False,
-            }) as resp:
-                if resp.status != 200:
-                    logger.info(f"[AI] 云端 HTTP {resp.status}，回落本地")
-                    return None
-                data = await resp.json()
-                reply = (((data.get("choices") or [{}])[0].get("message") or {})
-                         .get("content") or "").strip()
-    except Exception as e:
-        logger.info(f"[AI] 云端失败（{type(e).__name__}），回落本地")
+            for model in models:
+                remain = deadline - _t.time()
+                if remain <= 1.0:
+                    last_err = last_err or "总预算用尽"
+                    break
+                tried += 1
+                wait = min(AI_CLOUD_TRY_TIMEOUT, remain)
+                t0 = _t.time()
+                try:
+                    reply, err = await asyncio.wait_for(
+                        _ai_cloud_call(sess, model, msgs), timeout=wait)
+                except asyncio.TimeoutError:
+                    reply, err = None, f"超时 {wait:.0f}s"
+                except Exception as e:  # noqa: BLE001
+                    reply, err = None, f"{type(e).__name__}: {e}"
+                if reply:
+                    _ai_model_pref["model"] = model
+                    logger.info(f"[AI] 云端 {model} 命中"
+                                f"（第 {tried} 个，{_t.time() - t0:.1f}s）")
+                    hist = _ai_cloud_hist.setdefault(gk, [])
+                    hist.append({"role": "user", "content": text[:AI_CLOUD_INPUT_MAX]})
+                    hist.append({"role": "assistant", "content": reply[:AI_CLOUD_INPUT_MAX]})
+                    del hist[:max(0, len(hist) - AI_CLOUD_ROUNDS * 2)]
+                    return reply
+                logger.info(f"[AI] 云端 {model} 未出正文"
+                            f"（{_t.time() - t0:.1f}s：{err}），换下一个")
+                last_err = err
+    except Exception as e:  # noqa: BLE001
+        logger.info(f"[AI] 云端请求异常（{type(e).__name__}），回落本地")
         return None
-    if not reply:
-        return None
-    hist = _ai_cloud_hist.setdefault(gk, [])
-    hist.append({"role": "user", "content": text[:AI_CLOUD_INPUT_MAX]})
-    hist.append({"role": "assistant", "content": reply[:AI_CLOUD_INPUT_MAX]})
-    del hist[:max(0, len(hist) - AI_CLOUD_ROUNDS * 2)]
-    return reply
+    if tried:
+        logger.info(f"[AI] 云端 {tried} 个模型都失败（{last_err}），回落本地")
+    return None
 
 
 async def _ai_local_chat(group_key, nickname, text, role, timeout_s, private=False):
